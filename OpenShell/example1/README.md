@@ -109,6 +109,12 @@ openshell policy get agent-box --base      # policy you set
 openshell policy get agent-box --full      # effective policy
 openshell policy list agent-box            # revisions, and whether loaded
 openshell logs agent-box --since 5m --source sandbox   # denied connections, binary paths
+
+
+openshell sandbox get agent-box          # details for one sandbox
+openshell sandbox connect agent-box      # attach to its shell
+openshell sandbox delete agent-box       # remove it (also unverified)
+
 ```
 
 ## Notes
@@ -120,4 +126,11 @@ openshell logs agent-box --since 5m --source sandbox   # denied connections, bin
 ## Changelog
 
 - Initial version: agent, Dockerfile, run steps.
+
+
+# if you want to auto delete your sandbox after run (ephemeral)
+```sh
+openshell sandbox create --no-keep --from agent-img:latest -- \
+  sh -c 'python3 /sandbox/agent.py --state /tmp/agent_state.json "list the files here and summarize them"; cat /tmp/agent_state.json'
+```
 

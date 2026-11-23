@@ -114,6 +114,10 @@ openshell sandbox start my-sandbox
 openshell sandbox delete my-sandbox
 
 
+openshell sandbox get agent-box          # details for one sandbox
+openshell sandbox connect agent-box      # attach to its shell
+openshell sandbox delete agent-box       # remove it (also unverified)
+
 # Sandbox Lifecycle
 
 
