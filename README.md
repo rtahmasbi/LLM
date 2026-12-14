@@ -833,3 +833,58 @@ MCP_TOKEN=xxxx python mcp_cli.py <url> <tool> '{"key": "value"}'
 - https://cyberdom.blog/sentinel-mcp-for-threat-hunting-and-investigations/
 - https://docs.censys.com/docs/platform-threat-hunting-mcp-server
 
+
+
+# LLM inference speedup
+## Speculative sampling
+A small, fast "draft" model proposes the next several tokens. The large target model then verifies all of them in a single parallel forward pass, accepting the longest prefix that matches what it would have produced itself and discarding the rest. Because the verification is done with a rejection-sampling scheme, the output distribution is mathematically identical to running the big model alone, so you get a speedup (typically 2-3x) with no quality loss.
+
+Some variants you may come across:
+- Medusa: adds extra decoding heads to the main model to predict multiple future tokens, so no separate draft model is needed. Candidates are verified using tree attention.
+- EAGLE / EAGLE-2/3: drafts at the feature level (hidden states) rather than the token level, usually with higher acceptance rates.
+- Lookahead decoding: uses Jacobi iteration to generate and verify n-grams in parallel, with no draft model.
+- Prompt lookup / n-gram speculation: drafts tokens by copying matching spans from the prompt, which works well for tasks like summarization, RAG, and code editing.
+- Multi-token prediction (MTP): models trained to predict several tokens ahead, whose extra heads can double as drafters.
+
+## Reduce compute and memory per token
+- Quantization: store weights (and sometimes activations) in INT8, FP8, or 4-bit. Common methods are GPTQ, AWQ, - SmoothQuant, and FP8/FP4 on newer GPUs. Decoding is memory-bandwidth bound, so smaller weights translate directly into speed.
+- KV cache optimization: quantize the KV cache, evict or compress old entries (H2O, StreamingLLM, SnapKV), or share KV across heads with MQA/GQA, which shrinks the cache and its bandwidth cost.
+- Pruning and sparsity: remove weights or whole layers, or use 2:4 structured sparsity, which GPUs can accelerate.
+- Distillation: train a smaller model to mimic a larger one. This is the most reliable way to cut latency, at the cost of some quality.
+
+
+## Smarter attention and kernels
+- FlashAttention (1/2/3): IO-aware attention that avoids materializing the full attention matrix, so it is faster and uses far less memory.
+- PagedAttention (vLLM): manages the KV cache in pages like OS virtual memory, reducing fragmentation and allowing bigger batches.
+- Kernel fusion and compilation: fused ops, CUDA graphs, torch.compile, and TensorRT-LLM.
+
+## Better scheduling and batching (throughput)
+- Continuous (in-flight) batching: new requests join the batch as others finish, instead of waiting for the whole batch.
+- Chunked prefill: splits long prompts so prefill doesn't stall ongoing decodes.
+- Prefix caching: reuses the KV cache for shared prompt prefixes such as system prompts and RAG context (RadixAttention in SGLang).
+- Prefill/decode disaggregation: runs the compute-bound prefill phase and the memory-bound decode phase on separate hardware pools.
+
+## Parallelism and architecture
+- Tensor and pipeline parallelism: shard the model across GPUs to cut per-token latency or fit larger models.
+- Mixture of Experts (MoE): activates only a fraction of parameters per token.
+- Early exit / layer skipping: stop at an intermediate layer when the model is confident.
+- Non-transformer or hybrid architectures: Mamba/SSMs and linear attention have constant-size state instead of a growing KV cache.
+
+## Output-side tricks
+- Constrained or structured decoding: grammar-guided generation can skip forced tokens, such as fixed JSON keys.
+- Shorter prompts and outputs: prompt compression (LLMLingua) and capping output length.
+
+
+# LLM Inference Optimization: (Categories)
+ 
+| Category | Techniques | What it attacks |
+|---|---|---|
+| **A. Model compression** (change the model) | Quantization (GPTQ, AWQ, SmoothQuant, FP8/FP4), pruning, 2:4 sparsity, distillation | Weight size and memory bandwidth |
+| **B. Architecture changes** | MoE, GQA/MQA, early exit/layer skipping, Mamba/SSM, linear attention, hybrids, multi-token prediction training | Compute per token, KV cache size |
+| **C. Decoding algorithms** (change how tokens are generated) | Speculative decoding, Medusa, EAGLE, lookahead decoding, prompt lookup/n-gram, MTP heads as drafters, constrained/structured decoding | Number of sequential forward passes |
+| **D. KV cache management** | KV quantization, eviction/compression (H2O, StreamingLLM, SnapKV), PagedAttention, prefix caching (RadixAttention) | Cache memory, fragmentation, redundant prefill |
+| **E. Kernel and compiler optimization** | FlashAttention 1/2/3, kernel fusion, CUDA graphs, `torch.compile`, TensorRT-LLM | GPU efficiency, memory IO |
+| **F. Scheduling and serving** | Continuous batching, chunked prefill, prefill/decode disaggregation | GPU utilization, queueing, throughput |
+| **G. Distributed execution** | Tensor parallelism, pipeline parallelism | Fit larger models, cut per-token latency |
+| **H. Input/output reduction** | Prompt compression (LLMLingua), output length caps | Tokens to process or generate |
+ 
